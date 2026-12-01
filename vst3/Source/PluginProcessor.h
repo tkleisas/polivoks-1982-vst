@@ -81,6 +81,12 @@ private:
     void handleMidi(const juce::MidiMessage& msg);
     void renderRange(float* outL, float* outR, int from, int to);
     float renderSample(float ext);
+    float renderPolySample();
+    void updatePolyParams();
+    void polyNoteOn(int note, int velocity);
+    void polyNoteOff(int note);
+    void polyAllNotesOff();
+    void resetPolyState();
 
     juce::AudioProcessorValueTreeState apvts;
     std::array<std::atomic<float>*, kNumParams> raw {};
@@ -100,6 +106,8 @@ private:
         float fAttack = 10.0f, fDecay = 300.0f, fSustain = 0.3f, fRelease = 300.0f;
         float aAttack = 5.0f, aDecay = 300.0f, aSustain = 0.8f, aRelease = 300.0f;
         bool fLoop = false, aLoop = false, gateHold = false;
+        bool poly = false;
+        int  polyVoices = 8;
         float glide = 0.0f, tune = 0.0f, keyTrack = 0.62f, velocity = 0.0f, volumeDb = -10.0f, pedal = 0.0f;
 
         float vco1OctSemi = 0.0f, vco2OctSemi = 0.0f;
@@ -117,6 +125,11 @@ private:
     plv::PolivoksEnvelope filtEnv_, ampEnv_;
     mpc::dsp::Biquad dec1_, dec2_;
     plv::DcBlocker dc_;
+
+    std::array<plv::PolyVoice, 16> polyVoices_;
+    bool lastPoly_ = false;
+    int lastPolyVoices_ = 8;
+    uint32_t polyAge_ = 0;
 
     mpc::dsp::Xorshift32 noise_ { 0x1234567u };
     mpc::dsp::Xorshift32 filterSeed_ { 0x9e3779b9u };

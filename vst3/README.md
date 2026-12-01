@@ -15,6 +15,9 @@ film-strip knobs and white paddle switches as the MPC skin.
   K140UD12-style 4x-oversampled state-variable filter, looping filter/amp
   envelopes, four-shape LFO, X-MOD, glide, pitch bend and the 1982 keyboard
   tracking/velocity/pedal extras.
+- Optional **Poly** mode with 2, 4, 8 or 16 complete voices. Each voice has its
+  own VCO pair, filter, VCA and envelopes; the 1-voice and 2-voice modes remain
+  the hardware-faithful paths. Poly is off by default.
 - Four-page custom editor with live values and mouse editing.
 - Right-click a waveform/octave/LFO-shape knob for a choice menu.
 - 16 factory programs in the host preset menu:
@@ -71,7 +74,7 @@ python3 vst3/package.py --version 1.2.0
   the audio engine.
 - `Source/PluginEditor.*` — the panel, film-strip knobs, paddle switches and
   page/preset bar.
-- `Source/PolivoksParams.h` — the 39 parameters, in the same order and with the
+- `Source/PolivoksParams.h` — the 41 parameters, in the same order and with the
   same ranges/defaults as the MPC/VST2 build.
 - `Source/dsp/` — the three small MIT DSP helpers from the MPC Plugin SDK
   (`math.h`, `biquad.h`, `noise.h`); the Polivoks-specific DSP is the shared

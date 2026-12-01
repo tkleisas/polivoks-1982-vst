@@ -206,7 +206,11 @@
           "param": "Velocity",
           "widget": "knob"
         },
-        "empty"
+        {
+          "param": "Voices",
+          "widget": "knob",
+          "overlay": "menu"
+        }
       ]
     },
     {
@@ -274,7 +278,10 @@
           "param": "Velocity",
           "widget": "knob"
         },
-        "empty"
+        {
+          "param": "Poly",
+          "widget": "switch"
+        }
       ]
     }
   ],

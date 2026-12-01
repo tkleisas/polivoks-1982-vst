@@ -22,6 +22,7 @@ enum ParamIndex : int
     kAAttack, kADecay, kASustain, kARelease, kALoop,
     kGateHold, kVoiceMode, kGlide, kTune,
     kKeyTrack, kVelocity, kBendRange, kPedal,
+    kPoly, kPolyVoices,
     kNumParams
 };
 
@@ -32,6 +33,7 @@ inline constexpr const char* kOctaveNames[] = { "32'", "16'", "8'", "4'", "2'" }
 inline constexpr const char* kFilterNames[] = { "LP", "BP" };
 inline constexpr const char* kLfoShapeNames[] = { "Triangle", "Square", "S&H", "Noise" };
 inline constexpr const char* kVoiceNames[] = { "1 Voice", "2 Voice" };
+inline constexpr const char* kPolyVoiceNames[] = { "2", "4", "8", "16" };
 
 struct ParamSpec
 {
@@ -95,6 +97,8 @@ inline constexpr ParamSpec kParams[] =
     { "velocity",    "Velocity",    ParamKind::Float, 0.0f, 100.0f,   0.0f, false, 1.0f, nullptr, 0, false },
     { "bend_range",  "Bend Range",  ParamKind::Float, 0.0f, 12.0f,    0.0f, false, 1.0f, nullptr, 0, false },
     { "pedal",       "Pedal",       ParamKind::Float, 0.0f, 100.0f,   0.0f, false, 1.0f, nullptr, 0, false },
+    { "poly",        "Poly",        ParamKind::Bool,  0.0f, 1.0f,     0.0f, false, 1.0f, nullptr, 0, false },
+    { "poly_voices", "Voices",      ParamKind::Choice, 0.0f, 3.0f,     2.0f, false, 1.0f, kPolyVoiceNames, 4, false },
 };
 
 static_assert(sizeof(kParams) / sizeof(kParams[0]) == kNumParams, "parameter table incomplete");

@@ -5,6 +5,7 @@
 #include "PluginEditor.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 PolivoksAudioProcessor::PolivoksAudioProcessor()
@@ -345,6 +346,9 @@ void PolivoksAudioProcessor::prepareToPlay(double sampleRate, int)
     ampEnv_.prepare(osr_);
     dc_.prepare(baseSr_);
 
+    for (int i = 0; i < (int)polyVoices_.size(); ++i)
+        polyVoices_[(size_t)i].prepare(osr_, 0x1234567u + (uint32_t)i * 0x9e3779b9u);
+
     dec1_.setCoeffs(mpc::dsp::BiquadCoeffs::lowpass(osr_, 19000.0f, 0.5411961f));
     dec2_.setCoeffs(mpc::dsp::BiquadCoeffs::lowpass(osr_, 19000.0f, 1.3065630f));
 
@@ -375,6 +379,10 @@ void PolivoksAudioProcessor::reset()
     noise_.reseed(0x1234567u);
     filterSeed_.reseed(0x9e3779b9u);
 
+    for (auto& v : polyVoices_)
+        v.reset();
+    polyAge_ = 0;
+
     std::memset(held_, 0, sizeof(held_));
     heldCount_ = 0;
     lastHigh_ = lastLow_ = 60;
@@ -393,6 +401,8 @@ void PolivoksAudioProcessor::reset()
 
     lastGateHold_ = pb(kGateHold);
     lastVoiceMode_ = pi(kVoiceMode);
+    lastPoly_ = pb(kPoly);
+    lastPolyVoices_ = 2 << pi(kPolyVoices);
 }
 
 bool PolivoksAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -472,6 +482,8 @@ void PolivoksAudioProcessor::readSettings()
     s_.aLoop = pb(kALoop);
 
     s_.gateHold = pb(kGateHold);
+    s_.poly = pb(kPoly);
+    s_.polyVoices = 2 << pi(kPolyVoices);
     s_.glide = p(kGlide);
     s_.tune = p(kTune);
     s_.keyTrack = p(kKeyTrack) * 0.01f;
@@ -535,6 +547,137 @@ void PolivoksAudioProcessor::applySettings()
         lastVoiceMode_ = s_.voiceMode;
         updateTargets();
     }
+
+    if (s_.poly != lastPoly_ || s_.polyVoices != lastPolyVoices_)
+    {
+        lastPoly_ = s_.poly;
+        lastPolyVoices_ = s_.polyVoices;
+        resetPolyState();
+        // A mode change should never leave notes hanging. The user can
+        // re-press the keys; this also keeps the mono/duo path in sync when
+        // switching back.
+        std::memset(held_, 0, sizeof(held_));
+        heldCount_ = 0;
+        gate_ = false;
+        releaseEnvelopes();
+    }
+
+    updatePolyParams();
+}
+
+void PolivoksAudioProcessor::updatePolyParams()
+{
+    plv::PolyVoiceParams pp;
+    pp.vco1Wave = s_.vco1Wave;
+    pp.vco2Wave = s_.vco2Wave;
+    pp.filterMode = s_.filterMode;
+    pp.vco1OctSemi = s_.vco1OctSemi;
+    pp.vco2OctSemi = s_.vco2OctSemi;
+    pp.vco2Detune = s_.vco2Detune;
+    pp.vco1Level = s_.vco1Level;
+    pp.vco2Level = s_.vco2Level;
+    pp.noiseLevel = s_.noiseLevel;
+    pp.xmodOct = s_.xmodOct;
+    pp.cutoffOctBase = s_.cutoffOctBase;
+    pp.keyTrack = s_.keyTrack;
+    pp.envAmountOct = s_.envAmountOct;
+    pp.lfoVcfOct = s_.lfoVcfOct;
+    pp.lfoVco1Semis = s_.lfoVco1Semis;
+    pp.lfoVco2Semis = s_.lfoVco2Semis;
+    pp.lfoToVca = s_.lfoToVca;
+    pp.resonance = s_.resonance;
+    pp.tune = s_.tune;
+    pp.pedal = s_.pedal;
+    pp.fAttack = s_.fAttack;
+    pp.fDecay = s_.fDecay;
+    pp.fSustain = s_.fSustain;
+    pp.fRelease = s_.fRelease;
+    pp.fLoop = s_.fLoop;
+    pp.aAttack = s_.aAttack;
+    pp.aDecay = s_.aDecay;
+    pp.aSustain = s_.aSustain;
+    pp.aRelease = s_.aRelease;
+    pp.aLoop = s_.aLoop;
+    pp.glideCoeff = glideCoeff_;
+    pp.cutoffCoeff = cutoffCoeff_;
+    pp.velocityAmt = s_.velocityAmt;
+
+    for (auto& v : polyVoices_)
+        v.setParams(pp);
+}
+
+void PolivoksAudioProcessor::resetPolyState()
+{
+    for (auto& v : polyVoices_)
+        v.reset();
+    polyAge_ = 0;
+}
+
+void PolivoksAudioProcessor::polyNoteOn(int note, int velocity)
+{
+    const int limit = juce::jlimit(2, (int)polyVoices_.size(), s_.polyVoices);
+    plv::PolyVoice* target = nullptr;
+
+    // Retrigger the same note if it is already held.
+    for (int i = 0; i < limit; ++i)
+    {
+        if (polyVoices_[(size_t)i].isHeld() && polyVoices_[(size_t)i].note() == note)
+        {
+            target = &polyVoices_[(size_t)i];
+            break;
+        }
+    }
+
+    // Prefer a completely idle voice, then a released tail.
+    if (target == nullptr)
+        for (int i = 0; i < limit; ++i)
+            if (!polyVoices_[(size_t)i].isActive())
+            {
+                target = &polyVoices_[(size_t)i];
+                break;
+            }
+
+    if (target == nullptr)
+        for (int i = 0; i < limit; ++i)
+            if (!polyVoices_[(size_t)i].isHeld())
+            {
+                target = &polyVoices_[(size_t)i];
+                break;
+            }
+
+    // All voices are held: steal the oldest.
+    if (target == nullptr)
+    {
+        uint32_t oldest = UINT32_MAX;
+        for (int i = 0; i < limit; ++i)
+        {
+            if (polyVoices_[(size_t)i].age() < oldest)
+            {
+                oldest = polyVoices_[(size_t)i].age();
+                target = &polyVoices_[(size_t)i];
+            }
+        }
+    }
+
+    if (target == nullptr)
+        return;
+
+    const bool glideFromCurrent = target->isActive() && s_.glide > 0.5f;
+    target->noteOn(note, velocity, glideFromCurrent);
+    target->setAge(++polyAge_);
+}
+
+void PolivoksAudioProcessor::polyNoteOff(int note)
+{
+    for (auto& v : polyVoices_)
+        if (v.isHeld() && v.note() == note)
+            v.noteOff();
+}
+
+void PolivoksAudioProcessor::polyAllNotesOff()
+{
+    for (auto& v : polyVoices_)
+        v.noteOff();
 }
 
 void PolivoksAudioProcessor::updateTargets()
@@ -574,6 +717,24 @@ void PolivoksAudioProcessor::releaseEnvelopes() { filtEnv_.gateOff(); ampEnv_.ga
 
 void PolivoksAudioProcessor::handleMidi(const juce::MidiMessage& msg)
 {
+    if (msg.isPitchWheel())
+    {
+        const float bend = ((float)msg.getPitchWheelValue() - 8192.0f) * (1.0f / 8192.0f);
+        bendTarget_ = bend * (float)s_.bendRange;
+        return;
+    }
+
+    if (s_.poly)
+    {
+        if (msg.isNoteOn())
+            polyNoteOn(msg.getNoteNumber(), (int)msg.getVelocity());
+        else if (msg.isNoteOff())
+            polyNoteOff(msg.getNoteNumber());
+        else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+            polyAllNotesOff();
+        return;
+    }
+
     if (msg.isNoteOn())
     {
         const int n = juce::jlimit(0, 127, msg.getNoteNumber());
@@ -603,11 +764,6 @@ void PolivoksAudioProcessor::handleMidi(const juce::MidiMessage& msg)
         gate_ = false;
         releaseEnvelopes();
     }
-    else if (msg.isPitchWheel())
-    {
-        const float bend = ((float)msg.getPitchWheelValue() - 8192.0f) * (1.0f / 8192.0f);
-        bendTarget_ = bend * (float)s_.bendRange;
-    }
 }
 
 void PolivoksAudioProcessor::renderRange(float* outL, float* outR, int from, int to)
@@ -622,6 +778,9 @@ void PolivoksAudioProcessor::renderRange(float* outL, float* outR, int from, int
 
 float PolivoksAudioProcessor::renderSample(float ext)
 {
+    if (s_.poly)
+        return renderPolySample();
+
     float decimated = 0.0f;
 
     for (int k = 0; k < plv::kOversample; ++k)
@@ -676,6 +835,24 @@ float PolivoksAudioProcessor::renderSample(float ext)
         decimated = dec2_.process(dec1_.process(vca));
     }
 
+    float y = dc_.process(decimated);
+    vol_ += volCoeff_ * (volTarget_ - vol_);
+    y *= vol_;
+    return mpc::dsp::flushDenormal(mpc::dsp::softClip(y));
+}
+
+float PolivoksAudioProcessor::renderPolySample()
+{
+    float lfoSigned = 0.0f, lfoUnipolar = 0.0f;
+    lfo_.process(lfoSigned, lfoUnipolar);
+    bend_ += bendCoeff_ * (bendTarget_ - bend_);
+
+    float mixed = 0.0f;
+    const int limit = juce::jlimit(2, (int)polyVoices_.size(), s_.polyVoices);
+    for (int i = 0; i < limit; ++i)
+        mixed += polyVoices_[(size_t)i].render(lfoSigned, lfoUnipolar, bend_);
+
+    const float decimated = dec2_.process(dec1_.process(mixed));
     float y = dc_.process(decimated);
     vol_ += volCoeff_ * (volTarget_ - vol_);
     y *= vol_;

@@ -16,7 +16,9 @@
 
 #include "mpc_plugin.h"
 
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 #include "PolivoksDsp.h"
@@ -35,6 +37,7 @@ public:
         kAAttack, kADecay, kASustain, kARelease, kALoop,
         kGateHold, kVoiceMode, kGlide, kTune,
         kKeyTrack, kVelocity, kBendRange, kPedal,
+        kPoly, kPolyVoices,
         kNumParams
     };
 
@@ -104,6 +107,8 @@ public:
         addParam(floatParam("velocity",    "Velocity",  0.0f, 100.0f, 0.0f, "%", 0));
         addParam(intParam  ("bend_range",  "Bend Range", 0, 12, 0, "st"));
         addParam(floatParam("pedal",       "Pedal", 0.0f, 100.0f, 0.0f, "%", 0));
+        addParam(boolParam ("poly",        "Poly", false));
+        addParam(choiceParam("poly_voices", "Voices", { "2", "4", "8", "16" }, 2));
 
         if (numParams() != kNumParams)
             mpc::log("Polivoks1982: parameter count mismatch (%d vs %d)", numParams(), (int)kNumParams);
@@ -294,6 +299,9 @@ public:
         ampEnv_.prepare(osr_);
         dc_.prepare(baseSr_);
 
+        for (int i = 0; i < (int)polyVoices_.size(); ++i)
+            polyVoices_[(size_t)i].prepare(osr_, 0x1234567u + (uint32_t)i * 0x9e3779b9u);
+
         dec1_.setCoeffs(mpc::dsp::BiquadCoeffs::lowpass(osr_, 19000.0f, 0.5411961f));
         dec2_.setCoeffs(mpc::dsp::BiquadCoeffs::lowpass(osr_, 19000.0f, 1.3065630f));
 
@@ -320,6 +328,10 @@ public:
         noise_.reseed(0x1234567u);
         filterSeed_.reseed(0x9e3779b9u);
 
+        for (auto& v : polyVoices_)
+            v.reset();
+        polyAge_ = 0;
+
         std::memset(held_, 0, sizeof(held_));
         heldCount_ = 0;
         lastHigh_ = lastLow_ = 60;
@@ -338,6 +350,8 @@ public:
 
         lastGateHold_ = getBool(kGateHold);
         lastVoiceMode_ = getInt(kVoiceMode);
+        lastPoly_ = getBool(kPoly);
+        lastPolyVoices_ = 2 << getInt(kPolyVoices);
     }
 
     // ----- audio ------------------------------------------------------------
@@ -371,6 +385,8 @@ private:
         float fAttack = 10.0f, fDecay = 300.0f, fSustain = 0.3f, fRelease = 300.0f;
         float aAttack = 5.0f, aDecay = 300.0f, aSustain = 0.8f, aRelease = 300.0f;
         bool fLoop = false, aLoop = false, gateHold = false;
+        bool poly = false;
+        int  polyVoices = 8;
         float glide = 0.0f, tune = 0.0f, keyTrack = 0.62f, velocity = 0.0f, volumeDb = -10.0f, pedal = 0.0f;
 
         float vco1OctSemi = 0.0f, vco2OctSemi = 0.0f;
@@ -417,6 +433,8 @@ private:
         s_.aLoop = getBool(kALoop);
 
         s_.gateHold = getBool(kGateHold);
+        s_.poly = getBool(kPoly);
+        s_.polyVoices = 2 << getInt(kPolyVoices);
         s_.glide = get(kGlide);
         s_.tune = get(kTune);
         s_.keyTrack = get(kKeyTrack) * 0.01f;
@@ -481,6 +499,125 @@ private:
             lastVoiceMode_ = s_.voiceMode;
             updateTargets();
         }
+
+        if (s_.poly != lastPoly_ || s_.polyVoices != lastPolyVoices_)
+        {
+            lastPoly_ = s_.poly;
+            lastPolyVoices_ = s_.polyVoices;
+            resetPolyState();
+            std::memset(held_, 0, sizeof(held_));
+            heldCount_ = 0;
+            gate_ = false;
+            releaseEnvelopes();
+        }
+
+        updatePolyParams();
+    }
+
+    void updatePolyParams()
+    {
+        plv::PolyVoiceParams pp;
+        pp.vco1Wave = s_.vco1Wave;
+        pp.vco2Wave = s_.vco2Wave;
+        pp.filterMode = s_.filterMode;
+        pp.vco1OctSemi = s_.vco1OctSemi;
+        pp.vco2OctSemi = s_.vco2OctSemi;
+        pp.vco2Detune = s_.vco2Detune;
+        pp.vco1Level = s_.vco1Level;
+        pp.vco2Level = s_.vco2Level;
+        pp.noiseLevel = s_.noiseLevel;
+        pp.xmodOct = s_.xmodOct;
+        pp.cutoffOctBase = s_.cutoffOctBase;
+        pp.keyTrack = s_.keyTrack;
+        pp.envAmountOct = s_.envAmountOct;
+        pp.lfoVcfOct = s_.lfoVcfOct;
+        pp.lfoVco1Semis = s_.lfoVco1Semis;
+        pp.lfoVco2Semis = s_.lfoVco2Semis;
+        pp.lfoToVca = s_.lfoToVca;
+        pp.resonance = s_.resonance;
+        pp.tune = s_.tune;
+        pp.pedal = s_.pedal;
+        pp.fAttack = s_.fAttack;
+        pp.fDecay = s_.fDecay;
+        pp.fSustain = s_.fSustain;
+        pp.fRelease = s_.fRelease;
+        pp.fLoop = s_.fLoop;
+        pp.aAttack = s_.aAttack;
+        pp.aDecay = s_.aDecay;
+        pp.aSustain = s_.aSustain;
+        pp.aRelease = s_.aRelease;
+        pp.aLoop = s_.aLoop;
+        pp.glideCoeff = glideCoeff_;
+        pp.cutoffCoeff = cutoffCoeff_;
+        pp.velocityAmt = s_.velocityAmt;
+
+        for (auto& v : polyVoices_)
+            v.setParams(pp);
+    }
+
+    void resetPolyState()
+    {
+        for (auto& v : polyVoices_)
+            v.reset();
+        polyAge_ = 0;
+    }
+
+    void polyNoteOn(int note, int velocity)
+    {
+        const int limit = mpc::dsp::clamp(s_.polyVoices, 2, (int)polyVoices_.size());
+        plv::PolyVoice* target = nullptr;
+
+        for (int i = 0; i < limit; ++i)
+            if (polyVoices_[(size_t)i].isHeld() && polyVoices_[(size_t)i].note() == note)
+            {
+                target = &polyVoices_[(size_t)i];
+                break;
+            }
+
+        if (target == nullptr)
+            for (int i = 0; i < limit; ++i)
+                if (!polyVoices_[(size_t)i].isActive())
+                {
+                    target = &polyVoices_[(size_t)i];
+                    break;
+                }
+
+        if (target == nullptr)
+            for (int i = 0; i < limit; ++i)
+                if (!polyVoices_[(size_t)i].isHeld())
+                {
+                    target = &polyVoices_[(size_t)i];
+                    break;
+                }
+
+        if (target == nullptr)
+        {
+            uint32_t oldest = UINT32_MAX;
+            for (int i = 0; i < limit; ++i)
+                if (polyVoices_[(size_t)i].age() < oldest)
+                {
+                    oldest = polyVoices_[(size_t)i].age();
+                    target = &polyVoices_[(size_t)i];
+                }
+        }
+
+        if (target == nullptr) return;
+        const bool glideFromCurrent = target->isActive() && s_.glide > 0.5f;
+        target->noteOn(note, velocity, glideFromCurrent);
+        target->setAge(++polyAge_);
+    }
+
+    void polyNoteOff(int note)
+    {
+        for (auto& v : polyVoices_)
+            if (v.isHeld() && v.note() == note)
+                v.noteOff();
+    }
+
+    void polyAllNotesOff()
+    {
+        for (auto& v : polyVoices_)
+            v.noteOff();
     }
 
     // ----- note handling ----------------------------------------------------
@@ -521,6 +658,23 @@ private:
 
     void handleMidi(const mpc::MidiEvent& ev)
     {
+        if (ev.isPitchBend())
+        {
+            bendTarget_ = ((float)ev.pitchBend() * (1.0f / 8192.0f)) * (float)s_.bendRange;
+            return;
+        }
+
+        if (s_.poly)
+        {
+            if (ev.isNoteOn())
+                polyNoteOn(ev.note(), ev.velocity());
+            else if (ev.isNoteOff())
+                polyNoteOff(ev.note());
+            else if (ev.isAllNotesOff())
+                polyAllNotesOff();
+            return;
+        }
+
         if (ev.isNoteOn())
         {
             const int n = mpc::dsp::clamp(ev.note(), 0, 127);
@@ -550,10 +704,6 @@ private:
             gate_ = false;
             releaseEnvelopes();
         }
-        else if (ev.isPitchBend())
-        {
-            bendTarget_ = ((float)ev.pitchBend() * (1.0f / 8192.0f)) * (float)s_.bendRange;
-        }
     }
 
     // ----- rendering --------------------------------------------------------
@@ -581,6 +731,9 @@ private:
 
     float renderSample(float ext)
     {
+        if (s_.poly)
+            return renderPolySample();
+
         float decimated = 0.0f;
 
         for (int k = 0; k < plv::kOversample; ++k)
@@ -642,6 +795,24 @@ private:
         return mpc::dsp::flushDenormal(mpc::dsp::softClip(y));
     }
 
+    float renderPolySample()
+    {
+        float lfoSigned = 0.0f, lfoUnipolar = 0.0f;
+        lfo_.process(lfoSigned, lfoUnipolar);
+        bend_ += bendCoeff_ * (bendTarget_ - bend_);
+
+        float mixed = 0.0f;
+        const int limit = mpc::dsp::clamp(s_.polyVoices, 2, (int)polyVoices_.size());
+        for (int i = 0; i < limit; ++i)
+            mixed += polyVoices_[(size_t)i].render(lfoSigned, lfoUnipolar, bend_);
+
+        const float decimated = dec2_.process(dec1_.process(mixed));
+        float y = dc_.process(decimated);
+        vol_ += volCoeff_ * (volTarget_ - vol_);
+        y *= vol_;
+        return mpc::dsp::flushDenormal(mpc::dsp::softClip(y));
+    }
+
     // ----- DSP state --------------------------------------------------------
     float baseSr_ = 44100.0f;
     float osr_ = 176400.0f;
@@ -652,6 +823,11 @@ private:
     plv::PolivoksEnvelope filtEnv_, ampEnv_;
     mpc::dsp::Biquad dec1_, dec2_;
     plv::DcBlocker dc_;
+
+    std::array<plv::PolyVoice, 16> polyVoices_;
+    bool lastPoly_ = false;
+    int lastPolyVoices_ = 8;
+    uint32_t polyAge_ = 0;
 
     mpc::dsp::Xorshift32 noise_{0x1234567u};
     mpc::dsp::Xorshift32 filterSeed_{0x9e3779b9u};

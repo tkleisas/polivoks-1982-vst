@@ -14,7 +14,9 @@ build it is MIT-licensed; see `LICENSES/MPC-Plugin-SDK-MIT.txt` in the repositor
 
 The original is **duophonic**, not polyphonic: two oscillators share one
 filter, one VCA and one pair of envelopes. This plugin follows that
-architecture.
+architecture, and adds an optional **Poly** mode for 2, 4, 8 or 16 true voices
+(each voice has its own VCO pair, filter, VCA and envelopes). Poly is off by
+default; the 1-voice and 2-voice modes are the hardware-faithful paths.
 
 - **2-voice mode:** VCO I takes the highest held key, VCO II the lowest. One
   filter, VCA and envelope pair process both. Glide always acts on VCO I; VCO II
@@ -63,8 +65,8 @@ hardware Q-Link bank:
 |---|---|
 | **VCO** | ГЕНЕРАТОР I: VCO I wave, octave, LFO depth and X-MOD · ГЕНЕРАТОР II: VCO II wave, octave, detune and LFO depth · МИКШЕР: VCO I/II levels and noise · МАСТЕР: voice mode, glide, volume, master tune |
 | **FILTER** | ФИЛЬТР: cutoff, resonance, envelope amount, LFO depth · ФИЛЬТР ЭГ: filter ADSR · РЕЖИМ: LP/BP, envelope loop, key tracking, pedal · ВЫХОД: volume, master tune, velocity, bend range |
-| **AMP** | УСИЛ. ЭГ: amp ADSR · УСИЛИТЕЛЬ: LFO>VCA, gate on, amp loop, volume · ГОЛОС: voice mode, glide, master tune, velocity · ДОПОЛНИТЕЛЬНО: key tracking, bend range, pedal |
-| **LFO** | МОДУЛЯТОР: shape, rate, LFO>VCO I/II · МОДУЛЯЦИЯ: LFO>VCF/VCA, X-MOD, noise · НАСТРОЙКА: master tune, glide, key tracking, velocity · РАСШИРЕНИЕ: bend range, pedal, volume |
+| **AMP** | УСИЛ. ЭГ: amp ADSR · УСИЛИТЕЛЬ: LFO>VCA, gate on, amp loop, volume · ГОЛОС: voice mode, glide, master tune, velocity · ДОПОЛНИТЕЛЬНО: key tracking, bend range, pedal, voices |
+| **LFO** | МОДУЛЯТОР: shape, rate, LFO>VCO I/II · МОДУЛЯЦИЯ: LFO>VCF/VCA, X-MOD, noise · НАСТРОЙКА: master tune, glide, key tracking, velocity · РАСШИРЕНИЕ: bend range, pedal, volume, poly |
 
 The four module columns are the four Q-Link groups; the page also shows a
 live value for every control. The desktop VST2 has **no custom editor**: the
@@ -156,7 +158,7 @@ VST3; some current DAWs no longer load VST2.
 
 ## Verification and calibration
 
-`host_sim` pass: 19 checks passed, 0 warnings, 0 failures (39 parameters, 16
+`host_sim` pass: 19 checks passed, 0 warnings, 0 failures (41 parameters, 16
 programs, state round-trip, random parameter sweep, 32/512-frame blocks,
 all-notes-off).
 
@@ -172,13 +174,16 @@ The following were measured from rendered audio during development:
 | Envelope loop, A=D=100 ms | 5.00 Hz (200 ms), filter loop 5.01 Hz |
 | Positive square LFO, 20% depth | 260.9 ↔ 300.0 Hz (≈+2.4 semitones) |
 | 1-voice / 2-voice duophony | lowest-note tracking / highest + lowest split verified |
+| Poly mode | four simultaneous notes render; releasing one leaves the others sounding |
 | Glide, 280 ms, 2-voice | VCO I 130.8 → 260.9 Hz; VCO II instant |
 | Host-sim CPU, 128-frame block | ≈0.65% average on the development desktop |
 
 The CPU figure is from a desktop build. The SDK's rule of thumb is that a
 32-bit MPC is roughly 15–25× slower, so plan for roughly 10–20% of one core
 with the four-times-oversampled filter. Test with your MPC's CPU meter and use
-one instance if it is tight.
+one instance if it is tight. Poly mode adds a complete voice per note, so its
+load scales with the **Voices** setting; start with 4 voices on the MPC and
+raise it only if the meter has headroom.
 
 ## Sources and accuracy
 

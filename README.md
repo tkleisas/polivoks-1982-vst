@@ -58,6 +58,10 @@ one VCA and one pair of envelopes. This plugin follows that architecture.
   filter, VCA and envelope pair process both. Glide always acts on VCO I; VCO II
   jumps to its note.
 - **1-voice mode:** both VCOs follow the lowest held key; glide acts on both.
+- **Poly mode (optional):** a true-polyphonic extension with 2, 4, 8 or 16
+  complete voices. Each voice gets its own VCO pair, filter, VCA and envelopes;
+  the 1-voice and 2-voice modes remain the hardware-faithful behaviour. Poly is
+  off by default and is selected with the **Poly** switch and **Voices** knob.
 - **VCOs:** free-running (no phase reset on note-on), five waveforms (triangle,
   saw, 45% square, 20% pulse, 8.8% pulse), footages 32'–2', master tune ±2
   semitones (±12%), VCO II detune ±4 semitones (±25%), exponential X-MOD from
@@ -160,11 +164,15 @@ Measured from rendered audio:
 | Envelope loop, A=D=100 ms | 5.00 Hz (200 ms); filter loop 5.01 Hz |
 | Positive square LFO, 20% depth | 260.9 ↔ 300.0 Hz (≈ +2.4 semitones) |
 | Duophony | lowest-note / highest+lowest split verified |
+| Poly mode | four simultaneous notes render; releasing one leaves the others sounding |
 | Glide, 280 ms, 2-voice | VCO I 130.8 → 260.9 Hz; VCO II instant |
 
 The host simulator reports about 0.65% of a 128-frame block on the development
 desktop. The four-times-oversampled filter means the 32-bit MPC should be
 treated as roughly 10–20% of one core; use one instance if the CPU meter is tight.
+Poly mode adds a complete voice per note, so its load scales with the **Voices**
+setting; start with 4 voices on the MPC and raise it only if the meter has
+headroom.
 
 ## Sources, accuracy and limits
 
