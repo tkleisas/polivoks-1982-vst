@@ -65,7 +65,7 @@ vst3/build/Polivoks1982_artefacts/Release/VST3/Polivoks 1982.vst3
 Package a release zip with:
 
 ```bash
-python3 vst3/package.py --version 1.2.0
+python3 vst3/package.py --version 1.3.0
 ```
 
 ## How it is put together

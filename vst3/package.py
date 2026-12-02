@@ -3,7 +3,7 @@
 """Package a built Polivoks 1982 VST3 bundle for release.
 
 Usage:
-    python3 vst3/package.py [--version 1.2.0] [--build-dir vst3/build] [--out dist]
+    python3 vst3/package.py [--version 1.3.0] [--build-dir vst3/build] [--out dist]
 """
 
 from __future__ import annotations

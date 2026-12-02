@@ -2,7 +2,7 @@
 
 An independent, circuit-informed emulation of the 1982 Formanta Polivoks, by
 **bokontep**. It runs as an Akai MPC standalone instrument (MPC OS 3.10.1+,
-External Plugin Support) and as a desktop **VST2** instrument.
+External Plugin Support) and as a desktop **VST2/VST3** instrument.
 
 The plugin is licensed **GPL-3.0-or-later**. The MPC Plugin SDK used to build it
 is MIT-licensed; see [`LICENSES/MPC-Plugin-SDK-MIT.txt`](LICENSES/MPC-Plugin-SDK-MIT.txt).
@@ -18,10 +18,10 @@ Use the assets on the [latest release](https://github.com/tkleisas/polivoks-1982
 
 | Asset | What it is |
 |---|---|
-| `polivoks-1982-1.2.0-mpc.zip` | The MPC plugin folder (`bokontep - VST - Polivoks 1982`) plus install notes and licenses. |
-| `polivoks-1982-1.2.0-linux-vst2.zip` | The Linux desktop VST2 build (generic host editor). |
-| `polivoks-1982-1.2.0-linux-vst3.zip` | The Linux VST3 with the custom Polivoks panel. |
-| `polivoks-1982-1.2.0-windows-vst3.zip` | The Windows VST3 with the custom Polivoks panel. |
+| `polivoks-1982-1.3.0-mpc.zip` | The MPC plugin folder (`bokontep - VST - Polivoks 1982`) plus install notes and licenses. |
+| `polivoks-1982-1.3.0-linux-vst2.zip` | The Linux desktop VST2 build (generic host editor). |
+| `polivoks-1982-1.3.0-linux-vst3.zip` | The Linux VST3 with the custom Polivoks panel. |
+| `polivoks-1982-1.3.0-windows-vst3.zip` | The Windows VST3 with the custom Polivoks panel. |
 
 The MPC plugin must be copied into a folder called exactly `VST2 Plugins` at the
 root of a USB drive, SD card, or the MPC's internal drive. On MPC OS 3.10.1+,
